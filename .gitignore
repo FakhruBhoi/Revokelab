@@ -1,0 +1,15 @@
+﻿# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Node / Frontend
+node_modules/
+dist/
+
+# Python / FastAPI
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.db
