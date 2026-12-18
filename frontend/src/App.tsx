@@ -134,13 +134,10 @@ function AppShell() {
     setBooted(true)
   }
 
-  if (!booted) {
-    return <PreloaderScreen onComplete={finishBoot} />
-  }
-
   return (
     <TelemetryProvider>
       <SmoothScrollProvider>
+        {!booted && <PreloaderScreen onComplete={finishBoot} />}
         <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
           <Navbar />
 

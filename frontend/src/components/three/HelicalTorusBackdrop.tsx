@@ -94,14 +94,18 @@ export function HelicalTorusBackdrop() {
     underLight.position.set(0, -4, 3)
     scene.add(underLight)
 
-    // Subtle chromatic accent lights so the obsidian ribs catch gentle indigo & emerald reflections
-    const indigoAccent = new THREE.PointLight(0x6366f1, isDark ? 1.35 : 0.55, 22)
+    // Subtle chromatic accent lights so the obsidian ribs catch gentle indigo, emerald & gold reflections
+    const indigoAccent = new THREE.PointLight(0x6366f1, isDark ? 2.1 : 0.75, 24)
     indigoAccent.position.set(-5.5, 3.5, 2.5)
     scene.add(indigoAccent)
 
-    const emeraldAccent = new THREE.PointLight(0x10b981, isDark ? 1.15 : 0.45, 22)
+    const emeraldAccent = new THREE.PointLight(0x10b981, isDark ? 1.75 : 0.65, 24)
     emeraldAccent.position.set(5.5, -3.0, 2.0)
     scene.add(emeraldAccent)
+
+    const goldAccent = new THREE.PointLight(0xe5a93c, isDark ? 1.1 : 0.4, 20)
+    goldAccent.position.set(0, 4.5, -2.5)
+    scene.add(goldAccent)
 
     const torusGroup = new THREE.Group()
     const ribCount = 96

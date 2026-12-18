@@ -172,9 +172,10 @@ export function LandingPage() {
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
-        <div className="absolute -top-[18%] -left-[12%] h-[520px] w-[520px] rounded-full bg-[#6366F1]/[0.07] blur-[130px] dark:bg-[#6366F1]/[0.11]" />
-        <div className="absolute top-[38%] -right-[10%] h-[480px] w-[480px] rounded-full bg-[#10B981]/[0.06] blur-[130px] dark:bg-[#10B981]/[0.09]" />
-        <div className="absolute -bottom-[15%] left-[22%] h-[460px] w-[460px] rounded-full bg-[#E5A93C]/[0.05] blur-[130px] dark:bg-[#E5A93C]/[0.07]" />
+        <div className="absolute -top-[16%] -left-[10%] h-[580px] w-[580px] rounded-full bg-[#6366F1]/[0.11] blur-[140px] dark:bg-[#6366F1]/[0.16]" />
+        <div className="absolute top-[34%] -right-[8%] h-[540px] w-[540px] rounded-full bg-[#10B981]/[0.09] blur-[140px] dark:bg-[#10B981]/[0.13]" />
+        <div className="absolute top-[62%] left-[12%] h-[420px] w-[420px] rounded-full bg-[#8B5CF6]/[0.08] blur-[130px] dark:bg-[#8B5CF6]/[0.12]" />
+        <div className="absolute -bottom-[14%] right-[20%] h-[480px] w-[480px] rounded-full bg-[#E5A93C]/[0.07] blur-[130px] dark:bg-[#E5A93C]/[0.09]" />
       </div>
 
       {/* Persistent 3D ribbed helical torus choreographed to scroll */}
