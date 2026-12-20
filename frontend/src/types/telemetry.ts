@@ -278,3 +278,42 @@ export interface CertificateResponse {
   notifications?: NotificationRecord[]
   evidence?: { timeline_events: number; packet_logs: number }
 }
+
+export type SecurityAlertEventType = 'POST_REVOKE_ACCESS' | 'BRUTE_FORCE_DETECTED'
+export type SecurityAlertSeverity = 'MEDIUM' | 'HIGH' | 'CRITICAL'
+export type SecurityAlertActorType = 'EMPLOYEE' | 'EXTERNAL'
+
+export interface SecurityAlertRecord {
+  id?: string | number | null
+  type?: 'SECURITY_ALERT'
+  alert_type?: SecurityAlertEventType
+  event_type?: SecurityAlertEventType
+  actor_type: SecurityAlertActorType
+  user_email: string
+  ip_address: string
+  location: string
+  endpoint: string
+  status_code: number
+  attempt_count: number
+  severity: SecurityAlertSeverity
+  timestamp?: string
+  created_at?: string
+}
+
+export interface SecurityAlertListResponse {
+  count: number
+  alerts: SecurityAlertRecord[]
+}
+
+export interface ReportAttemptPayload {
+  user_email: string
+  endpoint: string
+  status_code?: number
+  ip_address?: string
+  location?: string
+  actor_type?: SecurityAlertActorType
+}
+
+export interface SimulateAttackPayload {
+  mode?: 'employee' | 'external'
+}

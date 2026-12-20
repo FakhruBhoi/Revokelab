@@ -7,6 +7,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  ShieldAlert,
   Terminal,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -20,6 +21,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { AlertsLogPanel } from '../components/admin/AlertsLogPanel'
 import { BlastRadiusChart } from '../components/admin/BlastRadiusChart'
 import { CleanMediaFrame } from '../components/CleanMediaFrame'
 import { EmptyState, InlineError, Spinner, VerdictStamp } from '../components/ui'
@@ -270,7 +272,8 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export function AuditReportsPage() {
-  const { verdictName, frames } = useTelemetry()
+  const { verdictName, frames, securityAlerts } = useTelemetry()
+  const [activeTab, setActiveTab] = useState<'certificates' | 'alerts'>('certificates')
   const [logQuery, setLogQuery] = useState('')
   const [logFilter, setLogFilter] = useState<LogFilter>('ALL')
   const [runs, setRuns] = useState<ExperimentSummary[]>([])
@@ -550,6 +553,45 @@ export function AuditReportsPage() {
         </div>
       </div>
 
+      {/* Section Switcher: Forensic Certificates vs. Security Alerts Log */}
+      <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3 print:hidden">
+        <button
+          type="button"
+          onClick={() => setActiveTab('certificates')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-full border px-4 py-2 font-mono text-[10px] font-medium uppercase tracking-[0.14em] transition-colors',
+            activeTab === 'certificates'
+              ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]'
+              : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:border-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          )}
+        >
+          <History size={12} />
+          Forensic Certificates
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('alerts')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-full border px-4 py-2 font-mono text-[10px] font-medium uppercase tracking-[0.14em] transition-colors',
+            activeTab === 'alerts'
+              ? 'border-[#E5A93C] bg-[#E5A93C]/15 text-[#E5A93C]'
+              : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:border-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          )}
+        >
+          <ShieldAlert size={12} />
+          Alerts Log
+          {securityAlerts.length > 0 && (
+            <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[9px] text-rose-300">
+              {securityAlerts.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'alerts' ? (
+        <AlertsLogPanel />
+      ) : (
+        <>
       <section className="panel mb-4 overflow-hidden print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex items-center gap-2">
@@ -807,6 +849,8 @@ export function AuditReportsPage() {
             rows={forensicRows}
           />
         </div>
+      )}
+        </>
       )}
     </div>
   )

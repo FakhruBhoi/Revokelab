@@ -13,6 +13,7 @@ import type {
   HealthResponse,
   NotificationRecord,
   PacketFrame,
+  SecurityAlertRecord,
   SecurityMode,
   StressReport,
   TelemetryFrame,
@@ -21,6 +22,7 @@ import type {
 } from '../types/telemetry'
 
 type ConnectionState = 'connecting' | 'live' | 'offline'
+export type AlertPhase = 'idle' | 'lockdown' | 'cooldown'
 
 interface TelemetryContextValue {
   connectionState: ConnectionState
@@ -48,6 +50,15 @@ interface TelemetryContextValue {
   clearExperiment: () => void
   refreshHealth: () => Promise<void>
   changeSecurityMode: (mode: SecurityMode) => Promise<void>
+  securityAlerts: SecurityAlertRecord[]
+  criticalAlert: SecurityAlertRecord | null
+  alertPhase: AlertPhase
+  cooldownSeconds: number
+  lastAcknowledgedAt: string | null
+  refreshSecurityAlerts: () => Promise<void>
+  dismissCriticalAlert: () => void
+  stopAlertLockdown: () => void
+  clearSecurityAlerts: () => void
 }
 
 const TelemetryContext = createContext<TelemetryContextValue | null>(null)
@@ -98,6 +109,11 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   const [activeExperimentId, setActiveExperimentId] = useState<number | null>(null)
   const [runStartedAt, setRunStartedAt] = useState<string | null>(null)
   const [optimisticState, setOptimisticState] = useState('IDLE')
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlertRecord[]>([])
+  const [criticalAlert, setCriticalAlert] = useState<SecurityAlertRecord | null>(null)
+  const [alertPhase, setAlertPhase] = useState<AlertPhase>('idle')
+  const [cooldownSeconds, setCooldownSeconds] = useState(0)
+  const [lastAcknowledgedAt, setLastAcknowledgedAt] = useState<string | null>(null)
 
   const activeExperimentRef = useRef<number | null>(null)
   const seenFrames = useRef<Set<string>>(new Set())
@@ -124,15 +140,58 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const refreshSecurityAlerts = useCallback(async () => {
+    try {
+      const response = await api.listSecurityAlerts(20)
+      if (!mounted.current) return
+      setSecurityAlerts(Array.isArray(response.alerts) ? response.alerts : [])
+    } catch {
+      // Non-blocking: controller may be offline.
+    }
+  }, [])
+
+  const dismissCriticalAlert = useCallback(() => {
+    setCriticalAlert(null)
+    setAlertPhase('idle')
+    setCooldownSeconds(0)
+  }, [])
+
+  const stopAlertLockdown = useCallback(() => {
+    setLastAcknowledgedAt(new Date().toISOString())
+    setAlertPhase('cooldown')
+    setCooldownSeconds(5)
+  }, [])
+
+  const clearSecurityAlerts = useCallback(() => {
+    setSecurityAlerts([])
+    setCriticalAlert(null)
+    setAlertPhase('idle')
+    setCooldownSeconds(0)
+  }, [])
+
+  useEffect(() => {
+    if (alertPhase !== 'cooldown') return
+    if (cooldownSeconds <= 0) {
+      setAlertPhase('idle')
+      setCriticalAlert(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setCooldownSeconds((prev) => Math.max(0, prev - 1))
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [alertPhase, cooldownSeconds])
+
   useEffect(() => {
     mounted.current = true
     void refreshHealth()
+    void refreshSecurityAlerts()
     const timer = window.setInterval(() => void refreshHealth(), 20000)
     return () => {
       mounted.current = false
       window.clearInterval(timer)
     }
-  }, [refreshHealth])
+  }, [refreshHealth, refreshSecurityAlerts])
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -157,12 +216,32 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       }
 
       socket.onmessage = (event) => {
-        let frame: TelemetryFrame
+        let parsed: Record<string, unknown>
         try {
-          frame = JSON.parse(String(event.data)) as TelemetryFrame
+          parsed = JSON.parse(String(event.data)) as Record<string, unknown>
         } catch {
           return
         }
+
+        if (parsed && parsed.type === 'SECURITY_ALERT') {
+          const alert = parsed as unknown as SecurityAlertRecord
+          const alertKey = `${alert.id ?? ''}|${alert.user_email}|${alert.attempt_count}|${alert.timestamp ?? alert.created_at ?? ''}`
+          if (seenFrames.current.has(alertKey)) return
+          seenFrames.current.add(alertKey)
+          setSecurityAlerts((previous) => [alert, ...previous].slice(0, 50))
+          if (
+            alert.severity === 'CRITICAL' ||
+            alert.alert_type === 'BRUTE_FORCE_DETECTED' ||
+            alert.event_type === 'BRUTE_FORCE_DETECTED'
+          ) {
+            setCriticalAlert(alert)
+            setAlertPhase('lockdown')
+            setCooldownSeconds(0)
+          }
+          return
+        }
+
+        const frame = parsed as unknown as TelemetryFrame
         if (!frame || !frame.event_type || !frame.timestamp) return
         const key = frameKey(frame)
         if (seenFrames.current.has(key)) return
@@ -388,6 +467,15 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     clearExperiment,
     refreshHealth,
     changeSecurityMode,
+    securityAlerts,
+    criticalAlert,
+    alertPhase,
+    cooldownSeconds,
+    lastAcknowledgedAt,
+    refreshSecurityAlerts,
+    dismissCriticalAlert,
+    stopAlertLockdown,
+    clearSecurityAlerts,
   }
 
   return <TelemetryContext.Provider value={value}>{children}</TelemetryContext.Provider>

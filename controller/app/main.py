@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
@@ -24,10 +25,12 @@ from .schemas import (
     HealthResponse,
     MemberStatusRequest,
     ProjectMessageRequest,
+    ReportAttemptRequest,
     RunExperimentRequest,
     RunExperimentResponse,
     ScheduleRevocationRequest,
     SecurityModeRequest,
+    SimulateAttackRequest,
 )
 from .supabase_adapter import CloudTargetAdapter
 from .telemetry import hub
@@ -674,6 +677,199 @@ async def create_cloud_message(
             status_code=502, detail=f"Could not write project message: {error}"
         ) from error
     return {"message": row}
+
+
+# ---------------------------------------------------------------------------
+# Real-time Post-Revocation & Brute-Force Threat Monitor
+# ---------------------------------------------------------------------------
+
+ALERT_WINDOW_SECONDS = 30
+BRUTE_FORCE_THRESHOLD = 5
+_attempt_windows: dict[str, list[datetime]] = defaultdict(list)
+_alert_fallback: deque[dict[str, Any]] = deque(maxlen=100)
+
+
+def _known_employee_emails() -> set[str]:
+    emails = {"alice@revokelab.test", "bob@revokelab.test"}
+    for candidate in (
+        getattr(config, "ALICE_EMAIL", None),
+        getattr(config, "BOB_EMAIL", None),
+    ):
+        if isinstance(candidate, str) and candidate.strip():
+            emails.add(candidate.strip().lower())
+    return emails
+
+
+def _extract_client_ip(request: Request | None, explicit_ip: str | None) -> str:
+    if explicit_ip and explicit_ip.strip():
+        return explicit_ip.strip()
+    if request is not None:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+        if request.client and request.client.host:
+            return request.client.host
+    return "127.0.0.1"
+
+
+async def record_and_broadcast_alert(
+    user_email: str,
+    endpoint: str,
+    status_code: int = 403,
+    request_ip: str | None = None,
+    location: str | None = None,
+    actor_type: str | None = None,
+    request: Request | None = None,
+) -> dict[str, Any]:
+    """Track blocked access attempts in a 30s sliding window, persist, and broadcast."""
+    now = datetime.now(timezone.utc)
+    normalized_email = (user_email or "unknown@external-probe.io").strip().lower()
+    resolved_ip = _extract_client_ip(request, request_ip)
+
+    is_employee = (
+        actor_type == "EMPLOYEE"
+        or normalized_email in _known_employee_emails()
+    )
+    resolved_actor = actor_type or ("EMPLOYEE" if is_employee else "EXTERNAL")
+    resolved_location = (
+        location
+        or (
+            "Internal Workspace (Local)"
+            if resolved_actor == "EMPLOYEE"
+            else "Unknown External Origin"
+        )
+    )
+
+    source_key = normalized_email or resolved_ip
+    cutoff = now - timedelta(seconds=ALERT_WINDOW_SECONDS)
+    window = [ts for ts in _attempt_windows[source_key] if ts >= cutoff]
+    window.append(now)
+    _attempt_windows[source_key] = window
+    attempt_count = len(window)
+
+    if attempt_count >= BRUTE_FORCE_THRESHOLD:
+        event_type = "BRUTE_FORCE_DETECTED"
+        severity = "CRITICAL"
+    else:
+        event_type = "POST_REVOKE_ACCESS"
+        severity = "MEDIUM" if status_code == 401 else "HIGH"
+
+    iso_now = now.isoformat()
+    db_row = {
+        "user_email": normalized_email,
+        "event_type": event_type,
+        "endpoint": endpoint.strip(),
+        "status_code": int(status_code),
+        "attempt_count": attempt_count,
+        "severity": severity,
+        "actor_type": resolved_actor,
+        "ip_address": resolved_ip,
+        "location": resolved_location,
+        "created_at": iso_now,
+    }
+
+    stored_row = db_row
+    try:
+        stored_row = await adapter.insert_security_alert(db_row)
+    except Exception as error:  # noqa: BLE001 - fallback keeps live monitor resilient
+        logger.warning("Supabase security_alerts insert failed, using memory fallback: %s", error)
+    _alert_fallback.appendleft(stored_row)
+
+    payload = {
+        "type": "SECURITY_ALERT",
+        "id": stored_row.get("id"),
+        "alert_type": event_type,
+        "actor_type": resolved_actor,
+        "user_email": normalized_email,
+        "ip_address": resolved_ip,
+        "location": resolved_location,
+        "endpoint": endpoint.strip(),
+        "status_code": int(status_code),
+        "attempt_count": attempt_count,
+        "severity": severity,
+        "timestamp": stored_row.get("created_at") or iso_now,
+    }
+    await hub.broadcast(payload)
+    return payload
+
+
+@app.get("/api/admin/alerts")
+async def list_admin_alerts(limit: int = 20) -> dict[str, Any]:
+    capped = max(1, min(limit, 100))
+    try:
+        rows = await adapter.list_security_alerts(capped)
+        return {"count": len(rows), "alerts": rows}
+    except Exception as error:  # noqa: BLE001 - fallback to in-memory buffer
+        logger.warning("Supabase security_alerts read failed, serving fallback: %s", error)
+        rows = list(_alert_fallback)[:capped]
+        return {"count": len(rows), "alerts": rows}
+
+
+@app.get("/api/admin/alerts/export")
+async def export_admin_alerts(limit: int = 100) -> dict[str, Any]:
+    capped = max(1, min(limit, 100))
+    try:
+        rows = await adapter.list_security_alerts(capped)
+    except Exception as error:  # noqa: BLE001 - fallback to in-memory buffer
+        logger.warning("Supabase security_alerts export failed, serving fallback: %s", error)
+        rows = list(_alert_fallback)[:capped]
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "count": len(rows),
+        "alerts": rows,
+    }
+
+
+@app.post("/api/security/report-attempt")
+async def report_security_attempt(
+    payload: ReportAttemptRequest,
+    request: Request,
+) -> dict[str, Any]:
+    alert = await record_and_broadcast_alert(
+        user_email=payload.user_email,
+        endpoint=payload.endpoint,
+        status_code=payload.status_code,
+        request_ip=payload.ip_address,
+        location=payload.location,
+        actor_type=payload.actor_type,
+        request=request,
+    )
+    return {"recorded": True, "alert": alert}
+
+
+@app.post("/api/admin/simulate-attack")
+async def simulate_security_attack(
+    payload: SimulateAttackRequest | None = None,
+) -> dict[str, Any]:
+    mode = payload.mode if payload else "external"
+    emitted: list[dict[str, Any]] = []
+
+    if mode == "employee":
+        for _ in range(5):
+            alert = await record_and_broadcast_alert(
+                user_email="alice@revokelab.test",
+                endpoint="/workspace/chat",
+                status_code=403,
+                request_ip="10.0.4.21",
+                location="Internal Network (Revoked Tab)",
+                actor_type="EMPLOYEE",
+            )
+            emitted.append(alert)
+            await asyncio.sleep(0.25)
+    else:
+        for _ in range(5):
+            alert = await record_and_broadcast_alert(
+                user_email="unknown@external-probe.io",
+                endpoint="/auth/login",
+                status_code=401,
+                request_ip="185.220.101.42",
+                location="Frankfurt, DE",
+                actor_type="EXTERNAL",
+            )
+            emitted.append(alert)
+            await asyncio.sleep(0.25)
+
+    return {"mode": mode, "count": len(emitted), "latest": emitted[-1]}
 
 
 @app.websocket("/ws/admin/telemetry")

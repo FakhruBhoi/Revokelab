@@ -7,11 +7,15 @@ import type {
   ExperimentListResponse,
   HealthResponse,
   MemberStatusResponse,
+  ReportAttemptPayload,
   RunExperimentRequest,
   RunExperimentResponse,
   ScheduledRevocationState,
+  SecurityAlertListResponse,
+  SecurityAlertRecord,
   SecurityMode,
   SecurityModeResponse,
+  SimulateAttackPayload,
   SubjectState,
   SubjectsResponse,
 } from '../types/telemetry'
@@ -154,6 +158,35 @@ export const api = {
         sender_email: senderEmail || null,
       }),
     }),
+
+  listSecurityAlerts: (limit = 20) =>
+    request<SecurityAlertListResponse>(`/api/admin/alerts?limit=${limit}`),
+
+  exportSecurityAlerts: (limit = 100) =>
+    request<SecurityAlertListResponse & { exported_at?: string }>(
+      `/api/admin/alerts/export?limit=${limit}`,
+    ),
+
+  reportSecurityAttempt: (payload: ReportAttemptPayload) =>
+    request<{ recorded: boolean; alert: SecurityAlertRecord }>('/api/security/report-attempt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  simulateAttack: (payload: SimulateAttackPayload = { mode: 'external' }) =>
+    request<{ mode: string; count: number; latest: SecurityAlertRecord }>(
+      '/api/admin/simulate-attack',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+}
+
+export function reportSecurityAttemptSafe(payload: ReportAttemptPayload): void {
+  void api.reportSecurityAttempt(payload).catch(() => {
+    // Non-blocking telemetry capture: ignore if local controller is offline.
+  })
 }
 
 export async function downloadCertificate(id: number): Promise<void> {

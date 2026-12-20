@@ -100,3 +100,16 @@ class HealthResponse(BaseModel):
     database: str
     telemetry_clients: int
     cloud: dict[str, Any]
+
+
+class ReportAttemptRequest(BaseModel):
+    user_email: str = Field(..., min_length=1, max_length=254)
+    endpoint: str = Field(..., min_length=1, max_length=200)
+    status_code: int = Field(default=403, ge=100, le=599)
+    ip_address: str | None = Field(default=None, max_length=64)
+    location: str | None = Field(default=None, max_length=120)
+    actor_type: Literal["EMPLOYEE", "EXTERNAL"] | None = None
+
+
+class SimulateAttackRequest(BaseModel):
+    mode: Literal["employee", "external"] = "external"

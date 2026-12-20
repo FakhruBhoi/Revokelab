@@ -1,6 +1,7 @@
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
@@ -27,6 +28,7 @@ import {
 import { useCallback, useEffect, useMemo, useState, type ElementType } from 'react'
 import { Link } from 'react-router-dom'
 import { ChaosSwitchCard } from '../components/admin/ChaosSwitchCard'
+import { ThreatAlertMonitor } from '../components/admin/ThreatAlertMonitor'
 import { InlineError, Spinner, VerdictStamp } from '../components/ui'
 import { EmployeeWorkspace } from './EmployeeWorkspace'
 import { useAuth } from '../context/AuthContext'
@@ -132,6 +134,10 @@ export function AdminDashboard() {
     notifications,
     lastTelemetryAt,
     beginExperiment,
+    criticalAlert,
+    alertPhase,
+    cooldownSeconds,
+    stopAlertLockdown,
   } = useTelemetry()
 
   const [experiments, setExperiments] = useState<ExperimentSummary[]>([])
@@ -399,8 +405,127 @@ export function AdminDashboard() {
       .slice(0, 8)
   }, [experiments, notifications])
 
+  const lockdownSource = criticalAlert
+    ? criticalAlert.actor_type === 'EMPLOYEE'
+      ? `EMPLOYEE: ${criticalAlert.user_email} · ${criticalAlert.location || 'Internal Network'}`
+      : `EXTERNAL IP: ${criticalAlert.ip_address} · ${criticalAlert.location || 'External Origin'}`
+    : ''
+
+  const shieldMetadata = alertPhase === 'lockdown' || alertPhase === 'cooldown'
+
   return (
-    <div className="mx-auto max-w-[1580px] px-4 pb-20 pt-8 sm:px-7 lg:px-10 lg:pt-10">
+    <div className="relative mx-auto max-w-[1580px] px-4 pb-20 pt-8 sm:px-7 lg:px-10 lg:pt-10">
+      {/* 1. High-Risk Red Alert Lockdown Mode */}
+      <AnimatePresence>
+        {alertPhase === 'lockdown' && criticalAlert && (
+          <>
+            <motion.div
+              key="red-lockdown-vignette"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0.7, 1, 0.7] }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.25, repeat: Infinity, ease: 'easeInOut' }}
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 z-[90] border-2 border-red-500/80 bg-red-950/25 shadow-[inset_0_0_160px_rgba(239,68,68,0.6)]"
+            />
+            <motion.div
+              key="red-lockdown-banner"
+              initial={{ y: -32, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -32, opacity: 0 }}
+              transition={{ duration: 0.28 }}
+              role="alert"
+              className="fixed inset-x-0 top-20 z-[95] flex justify-center px-4"
+            >
+              <div className="relative w-full max-w-[1160px] overflow-hidden rounded-xl border border-red-500/75 bg-[#1B0609]/95 px-4 py-3 shadow-[0_0_48px_rgba(239,68,68,0.55)] backdrop-blur-md">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-400/60 bg-red-500/25 text-red-200 animate-pulse">
+                      <AlertTriangle size={16} />
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold tracking-[0.06em] text-red-100">
+                          ⚠ HIGH-RISK SECURITY BREACH DETECTED — ZERO-TRUST SHIELD ACTIVE
+                        </span>
+                        <span className="rounded-full border border-red-400/60 bg-red-500/30 px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-red-100">
+                          RISK LEVEL: CRITICAL
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-[10px] text-red-200/85">
+                        {lockdownSource} · {criticalAlert.attempt_count} attempts in 30s
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={stopAlertLockdown}
+                    className="rounded-lg border border-red-400/60 bg-red-500/25 px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-red-100 transition-colors hover:bg-red-500/45"
+                  >
+                    ■ Stop Alert
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* 2. Floating Bottom-Center STOP ALERT Button */}
+            <motion.button
+              key="floating-stop-alert"
+              type="button"
+              initial={{ y: 28, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 28, opacity: 0 }}
+              transition={{ duration: 0.28 }}
+              onClick={stopAlertLockdown}
+              className="fixed bottom-6 left-1/2 z-[98] -translate-x-1/2 animate-pulse rounded-full border-2 border-red-400/85 bg-[#190609]/95 px-7 py-3.5 font-mono text-[12px] font-bold uppercase tracking-[0.18em] text-red-100 shadow-[0_0_40px_rgba(239,68,68,0.65)] backdrop-blur-md transition-transform hover:scale-105 hover:bg-red-600/90"
+            >
+              ■ STOP ALERT
+            </motion.button>
+          </>
+        )}
+
+        {/* 3. 5-Second Blue Safety Cooldown Transition */}
+        {alertPhase === 'cooldown' && (
+          <>
+            <motion.div
+              key="blue-cooldown-vignette"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.4 }}
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 z-[90] border-2 border-sky-400/55 bg-sky-950/20 shadow-[inset_0_0_140px_rgba(14,165,233,0.42)]"
+            />
+            <motion.div
+              key="blue-cooldown-banner"
+              initial={{ y: -24, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -24, opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              role="status"
+              className="fixed inset-x-0 top-20 z-[95] flex justify-center px-4"
+            >
+              <div className="relative w-full max-w-[920px] overflow-hidden rounded-xl border border-sky-400/55 bg-[#071826]/95 px-5 py-3 shadow-[0_0_36px_rgba(2,132,199,0.4)] backdrop-blur-md">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-[11px] font-semibold tracking-[0.08em] text-sky-100">
+                    🛡 SYSTEM SECURING — METADATA RESTORING IN {cooldownSeconds}s...
+                  </span>
+                  <span className="rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-sky-200">
+                    SAFETY COOLDOWN · {cooldownSeconds}s
+                  </span>
+                </div>
+                <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-sky-950/80">
+                  <div
+                    className="h-full rounded-full bg-[#0ea5e9] transition-[width] duration-700 ease-linear"
+                    style={{ width: `${(cooldownSeconds / 5) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
       <div className="mb-7 flex flex-wrap items-end justify-between gap-5">
         <div>
           <p className="font-mono text-[9px] uppercase tracking-[0.28em] text-[#E5A93C]/60">
@@ -464,6 +589,33 @@ export function AdminDashboard() {
         <div className="min-w-0">
       {loadError && <div className="mb-4"><InlineError message={loadError} /></div>}
 
+      {/* Sensitive Telemetry Shielded During Lockdown & Cooldown */}
+      <div className="relative">
+        {shieldMetadata && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center rounded-[16px] border border-white/10 bg-[#06090D]/55 backdrop-blur-md">
+            <div className="rounded-xl border border-white/15 bg-black/75 px-5 py-3 text-center shadow-2xl">
+              <p
+                className={cn(
+                  'font-mono text-[11px] font-semibold uppercase tracking-[0.16em]',
+                  alertPhase === 'cooldown' ? 'text-sky-300' : 'text-rose-300',
+                )}
+              >
+                {alertPhase === 'cooldown'
+                  ? `[METADATA SHIELDED — RESTORING IN ${cooldownSeconds}s]`
+                  : '[METADATA HIDDEN — ACTIVE LOCKDOWN]'}
+              </p>
+              <p className="mt-1 font-mono text-[9px] text-white/45">
+                Live telemetry, user identities, and audit tables are masked until clearance.
+              </p>
+            </div>
+          </div>
+        )}
+        <div
+          className={cn(
+            'transition-all duration-300',
+            shieldMetadata && 'pointer-events-none select-none opacity-45 blur-md',
+          )}
+        >
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
           label="Total experiments"
@@ -1055,12 +1207,33 @@ export function AdminDashboard() {
         </motion.section>
       </div>
         </div>
+      </div>
+
+      {/* Threat Monitor remains crisp & unblurred during lockdown */}
+      <div className="mt-4">
+        <ThreatAlertMonitor />
+      </div>
+        </div>
 
         {dockOpen && (
           <aside
             style={{ position: 'sticky', top: '6rem' }}
-            className="panel mt-4 overflow-hidden xl:mt-0"
+            className="panel relative mt-4 overflow-hidden xl:mt-0"
           >
+            {shieldMetadata && (
+              <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#06090D]/60 backdrop-blur-md">
+                <p
+                  className={cn(
+                    'rounded-lg border border-white/15 bg-black/80 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em]',
+                    alertPhase === 'cooldown' ? 'text-sky-300' : 'text-rose-300',
+                  )}
+                >
+                  {alertPhase === 'cooldown'
+                    ? `[METADATA SHIELDED — ${cooldownSeconds}s]`
+                    : '[METADATA HIDDEN — ACTIVE LOCKDOWN]'}
+                </p>
+              </div>
+            )}
             <div className="border-b border-white/[0.06] px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <div>

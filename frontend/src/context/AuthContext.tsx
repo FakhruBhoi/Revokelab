@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, reportSecurityAttemptSafe } from '../lib/api'
 import { signInUser, signOutUser, supabase, TEST_USERS } from '../lib/supabase'
 
 export type UserRole = 'admin' | 'employee' | 'guest'
@@ -273,7 +273,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email: normalized,
         password,
       })
-      if (error) throw new Error(error.message)
+      if (error) {
+        reportSecurityAttemptSafe({
+          user_email: normalized || 'unknown@external-probe.io',
+          endpoint: '/auth/login',
+          status_code: 401,
+        })
+        throw new Error(error.message)
+      }
       if (!data.session) throw new Error('Supabase did not return a session.')
 
       try {
@@ -300,7 +307,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInEmployee = useCallback(
     async (email: string, password: string) => {
-      const nextSession = await signInUser(email.trim().toLowerCase(), password)
+      const normalized = email.trim().toLowerCase()
+      let nextSession: Session
+      try {
+        nextSession = await signInUser(normalized, password)
+      } catch (authError) {
+        reportSecurityAttemptSafe({
+          user_email: normalized || 'unknown@external-probe.io',
+          endpoint: '/auth/login',
+          status_code: 401,
+        })
+        throw authError
+      }
       const identity = employeeIdentity(nextSession.user.email, nextSession.user.id)
       setSession(nextSession)
       applyIdentity(identity)

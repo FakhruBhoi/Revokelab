@@ -42,6 +42,7 @@ import {
 import { EmptyState, InlineError, Spinner, StatusDot, VerdictStamp } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { useTelemetry } from '../context/TelemetryContext'
+import { reportSecurityAttemptSafe } from '../lib/api'
 import {
   errorMessage,
   getMembership,
@@ -539,6 +540,12 @@ export function EmployeeWorkspace({
       })
       if (writeError) {
         if (isRlsError(writeError)) {
+          reportSecurityAttemptSafe({
+            user_email: session.user.email || 'alice@revokelab.test',
+            endpoint: '/workspace/chat',
+            status_code: 403,
+            actor_type: 'EMPLOYEE',
+          })
           setToast({ tone: 'error', text: '403 Forbidden — Write Blocked by RLS' })
         } else {
           setToast({ tone: 'error', text: `Write failed: ${writeError.message}` })
@@ -549,6 +556,14 @@ export function EmployeeWorkspace({
       }
     } catch (writeFailure) {
       const rls = isRlsError(writeFailure)
+      if (rls) {
+        reportSecurityAttemptSafe({
+          user_email: session.user.email || 'alice@revokelab.test',
+          endpoint: '/workspace/chat',
+          status_code: 403,
+          actor_type: 'EMPLOYEE',
+        })
+      }
       setToast({
         tone: 'error',
         text: rls ? '403 Forbidden — Write Blocked by RLS' : `Write failed: ${errorMessage(writeFailure)}`,
@@ -572,6 +587,12 @@ export function EmployeeWorkspace({
       })
       if (writeError) {
         if (isRlsError(writeError)) {
+          reportSecurityAttemptSafe({
+            user_email: session.user.email || 'alice@revokelab.test',
+            endpoint: '/workspace/files',
+            status_code: 403,
+            actor_type: 'EMPLOYEE',
+          })
           setToast({ tone: 'error', text: '403 Forbidden — Write Blocked by RLS' })
         } else {
           setToast({ tone: 'error', text: `Share failed: ${writeError.message}` })
@@ -580,9 +601,18 @@ export function EmployeeWorkspace({
         setToast({ tone: 'ok', text: `201 Created — ${file.name} shared in Project Alpha Channel` })
       }
     } catch (writeFailure) {
+      const rls = isRlsError(writeFailure)
+      if (rls) {
+        reportSecurityAttemptSafe({
+          user_email: session.user.email || 'alice@revokelab.test',
+          endpoint: '/workspace/files',
+          status_code: 403,
+          actor_type: 'EMPLOYEE',
+        })
+      }
       setToast({
         tone: 'error',
-        text: isRlsError(writeFailure)
+        text: rls
           ? '403 Forbidden — Write Blocked by RLS'
           : `Share failed: ${errorMessage(writeFailure)}`,
       })
@@ -605,6 +635,12 @@ export function EmployeeWorkspace({
       })
       if (writeError) {
         if (isRlsError(writeError)) {
+          reportSecurityAttemptSafe({
+            user_email: session.user.email || 'alice@revokelab.test',
+            endpoint: '/workspace/escalation',
+            status_code: 403,
+            actor_type: 'EMPLOYEE',
+          })
           setToast({ tone: 'error', text: '403 Forbidden — Write Blocked by RLS' })
         } else {
           setToast({ tone: 'error', text: `Escalation failed: ${writeError.message}` })
@@ -614,9 +650,18 @@ export function EmployeeWorkspace({
         setToast({ tone: 'ok', text: '201 Created — question sent to Admin Escalation Desk' })
       }
     } catch (writeFailure) {
+      const rls = isRlsError(writeFailure)
+      if (rls) {
+        reportSecurityAttemptSafe({
+          user_email: session.user.email || 'alice@revokelab.test',
+          endpoint: '/workspace/escalation',
+          status_code: 403,
+          actor_type: 'EMPLOYEE',
+        })
+      }
       setToast({
         tone: 'error',
-        text: isRlsError(writeFailure)
+        text: rls
           ? '403 Forbidden — Write Blocked by RLS'
           : `Escalation failed: ${errorMessage(writeFailure)}`,
       })

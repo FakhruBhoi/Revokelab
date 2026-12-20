@@ -10,6 +10,7 @@ import {
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
+import { api } from '../../lib/api'
 import { formatUtc } from '../../lib/utils'
 import { InlineError, Spinner } from '../ui'
 
@@ -45,6 +46,26 @@ export function ZeroTrustGuard({
 }: ZeroTrustGuardProps) {
   const navigate = useNavigate()
   const [dockRect, setDockRect] = useState<DockRect | null>(null)
+  const [retryingDemo, setRetryingDemo] = useState(false)
+  const [retryNotice, setRetryNotice] = useState<string | null>(null)
+
+  const handleRetryDemo = async () => {
+    setRetryingDemo(true)
+    setRetryNotice(null)
+    try {
+      await api.reportSecurityAttempt({
+        user_email: 'alice@revokelab.test',
+        endpoint: '/workspace/chat',
+        status_code: 403,
+        actor_type: 'EMPLOYEE',
+      })
+    } catch {
+      // Even if controller is offline, show the blocked message cleanly.
+    } finally {
+      setRetryingDemo(false)
+      setRetryNotice('403 Forbidden — Access still blocked. Admin notified.')
+    }
+  }
 
   // Compact mode lives inside the dashboard dock scroll box. Track that box so
   // the revoked card is pinned to the visible dock area, not the tall content.
@@ -173,6 +194,21 @@ export function ZeroTrustGuard({
                   revoked_at · exact UTC
                 </p>
                 <p className="mt-1 font-mono text-xs text-rose-100/80">{formatUtc(revokedAt)}</p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleRetryDemo()}
+                    disabled={retryingDemo}
+                    className="rounded-md border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-white/55 transition-colors hover:border-rose-400/40 hover:text-rose-200 disabled:opacity-50"
+                  >
+                    {retryingDemo ? 'Retrying…' : 'Retry Access (Demo)'}
+                  </button>
+                  {retryNotice && (
+                    <span className="font-mono text-[10px] text-rose-300/90">
+                      {retryNotice}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <p

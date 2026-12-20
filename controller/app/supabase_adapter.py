@@ -552,6 +552,25 @@ class CloudTargetAdapter:
                 return {"user_id": str(item.id), "email": wanted}
         return None
 
+    async def insert_security_alert(self, row: dict[str, Any]) -> dict[str, Any]:
+        """Insert a security alert into Supabase security_alerts using service role."""
+        admin = await self._get_admin()
+        response = await admin.table("security_alerts").insert(row).execute()
+        rows = response.data or []
+        return rows[0] if rows else row
+
+    async def list_security_alerts(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Fetch latest security alerts ordered by created_at descending."""
+        admin = await self._get_admin()
+        response = (
+            await admin.table("security_alerts")
+            .select("*")
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+        )
+        return list(response.data or [])
+
     async def set_member_status(
         self, user_email: str, status: str
     ) -> dict[str, Any]:
